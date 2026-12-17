@@ -69,6 +69,16 @@ Relocation entries have the following formats.
     For an executable file or a shared object,
     the value is the virtual address
     of the storage unit affected by the relocation.
+    In an executable file or shared object containing a ``PT_DLS``
+    program header entry with ``p_filesz > 0``, the entire target
+    storage unit ``[r_offset, r_offset + size)`` (computed without
+    address-width wrap-around) must lie wholly within
+    ``[p_vaddr, p_vaddr + p_filesz)`` or wholly outside it; when it lies
+    within ``[p_vaddr, p_vaddr + p_filesz)``, ``r_offset`` identifies
+    the storage unit at byte offset ``r_offset - p_vaddr`` within the
+    object’s runtime DLS allocation rather than within the read-only
+    ``PT_LOAD`` initialization image (see
+    :numref:`Section {number}, {name} <Dynamically-Linked-Storage>`).
 
 ``r_info``
     This member gives both the symbol table index with respect to which
@@ -234,3 +244,32 @@ the bitmap entry, the corresponding storage unit is relocatable.
 
    This encoding scheme has the property that a simple list of (even)
    addresses is a valid encoding.
+
+The same ``Elf32_Relr`` and ``Elf64_Relr`` encoding is also used for
+DLS-relative relocation tables referenced by ``DT_DLS_RELR`` and
+``DT_DLS_RELRSZ``. For ``DT_DLS_RELR``, each decoded storage unit is
+relocated by ordinary unsigned modulo-address-width addition of the
+object’s DLS runtime base address (``dls_bias + offset``, where the
+initial stored value is typically a zero-based byte offset in
+``[0, p_memsz]`` for defined objects and one-past-the-end addresses,
+without requiring a load-time range check on each entry) rather than the
+load relocation factor. Unlike ``DT_RELR``, ``DT_DLS_RELR`` entries
+cannot be ignored when the load relocation factor is ``0``, because the
+DLS runtime base address is allocated dynamically.
+
+When an executable or shared object file contains a ``PT_DLS`` program
+header entry with ``p_filesz > 0``, only an address entry (an even
+entry) in an ``SHT_RELR`` table (such as ``DT_RELR`` or ``DT_DLS_RELR``)
+determines whether the target lies in the object’s runtime DLS
+allocation (when the storage unit lies wholly within
+``[p_vaddr, p_vaddr + p_filesz)``) or in a ``PT_LOAD`` segment.
+Subsequent bitmap entries advance relative to the selected memory
+region: for each storage unit selected by a ``1`` bit (computed without
+address-width wrap-around), if the preceding address entry lies in
+``[p_vaddr, p_vaddr + p_filesz)``, that storage unit must lie wholly
+within ``[p_vaddr, p_vaddr + p_filesz)``; if the preceding address entry
+lies outside ``[p_vaddr, p_vaddr + p_filesz)``, that storage unit must
+lie wholly outside ``[p_vaddr, p_vaddr + p_filesz)`` (neither entering
+nor straddling it). See
+:numref:`Section {number}, {name} <Dynamically-Linked-Storage>` for
+details.

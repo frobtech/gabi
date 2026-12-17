@@ -142,6 +142,7 @@ other values are reserved for future use.
    ``PT_SHLIB``    ``5``
    ``PT_PHDR``     ``6``
    ``PT_TLS``      ``7``
+   ``PT_DLS``      ``8``
    ``PT_LOOS``     ``0x60000000``
    ``PT_HIOS``     ``0x6fffffff``
    ``PT_LOPROC``   ``0x70000000``
@@ -201,6 +202,11 @@ other values are reserved for future use.
     The array element specifies the *Thread-Local Storage* template.
     Implementations need not support this program table entry.
     See :numref:`Section {number}, {name} <Thread-Local-Storage>`, for more information.
+
+``PT_DLS``
+    The array element specifies the *Dynamically Linked Storage* template.
+    Implementations need not support this program header entry.
+    See :numref:`Section {number}, {name} <Dynamically-Linked-Storage>`, for more information.
 
 ``PT_LOOS`` through ``PT_HIOS``
     Values in this inclusive range
@@ -509,3 +515,167 @@ The portion of the TLS template that holds initialized data
 is the *TLS initialization image*.
 (The remaining portion of the TLS template
 is one or more sections of type ``SHT_NOBITS``.)
+
+.. _Dynamically-Linked-Storage:
+
+Dynamically Linked Storage
+==========================
+
+To permit writable per-module data whose runtime storage is allocated
+dynamically by the dynamic linker rather than mapped at a fixed offset
+within a ``PT_LOAD`` segment, dynamically linked storage sections can be
+used to specify the size, alignment, and initial contents of such data.
+Implementations need not support dynamically linked storage.
+A ``PT_DLS`` program header entry has the following members:
+
+.. table:: Contents of the ``PT_DLS`` Entry
+
+   ============  ======================================================
+   Member        Value
+   ============  ======================================================
+   ``p_offset``  File offset of the DLS initialization image
+   ``p_vaddr``   Virtual memory address of the DLS initialization image
+   ``p_paddr``   reserved
+   ``p_filesz``  Size of the DLS initialization image
+   ``p_memsz``   Total size of the DLS template
+   ``p_flags``   ``PF_R``
+   ``p_align``   Alignment of the DLS template
+   ============  ======================================================
+
+The *DLS template* is formed from the combination of sections with the
+flag ``SHF_DLS`` placed into dynamically linked storage. The portion of
+the DLS template that holds initialized data is the *DLS initialization
+image*; the remaining ``[p_filesz, p_memsz)`` portion represents
+zero-filled storage (from ``SHT_NOBITS`` sections or omitted trailing
+zero bytes of initialized data). An executable or shared object file may
+contain at most one ``PT_DLS`` program header entry; more than one
+``PT_DLS`` entry is an error. The memory size must be non-zero
+(``p_memsz > 0``) and the file size must not exceed the memory size
+(``p_filesz <= p_memsz``); ``p_memsz == 0`` or ``p_filesz > p_memsz`` is
+an error.
+
+When ``p_filesz > 0``, the interval ``[p_vaddr, p_vaddr + p_filesz)``
+must not wrap around the object’s address width and must lie wholly
+within the file-backed portion of a single read-only (``PF_R`` without
+``PF_W``) ``PT_LOAD`` segment, with ``p_offset`` matching the
+corresponding file offset within that segment. Trailing zero bytes of
+initialized data may optionally be omitted from ``p_filesz`` by the link
+editor provided that no dynamic relocation targets them, since
+``[p_filesz, p_memsz)`` is zero-filled at load time. When
+``p_filesz == 0``, both ``p_vaddr`` and ``p_offset`` must be ``0``. The
+``p_flags`` member must be ``PF_R``.
+
+The ``p_align`` member specifies the required byte alignment of the
+runtime DLS allocation and must be ``0``, ``1``, or a positive integral
+power of two. Values ``0`` and ``1`` both denote an alignment
+requirement of ``1`` byte; any other value is an error. Unlike
+``PT_LOAD`` segments, ``p_vaddr`` and ``p_offset`` need not be aligned
+to or congruent modulo ``p_align``; the runtime base address is aligned
+directly to ``max(p_align, 1)`` (with no ``p_vaddr`` modulo ``p_align``
+adjustment).
+
+Before applying dynamic relocations to a newly loaded object—or to any
+other object that may resolve symbols in it (such as through
+cross-object symbolic relocations or copy relocations)—the dynamic linker
+allocates readable and writable, non-executable (``PF_R`` and ``PF_W``,
+without ``PF_X``) memory of at least ``p_memsz`` bytes aligned directly
+to ``max(p_align, 1)`` at a non-null runtime base address (denoted
+``dls_bias`` below). Dynamic linkers may place distinct loaded objects’
+DLS allocations within shared pages or arenas, provided the allocations
+are disjoint and each object’s size and alignment requirements are
+satisfied. When ``p_filesz > 0``, the dynamic linker unconditionally
+copies the ``p_filesz`` bytes from
+``[load_bias + p_vaddr, load_bias + p_vaddr + p_filesz)`` (where
+``load_bias`` is the object’s base address) into
+``[dls_bias, dls_bias + p_filesz)``. It also zero-fills
+``[dls_bias + p_filesz, dls_bias + p_memsz)`` before any dynamic
+relocations execute. Dynamic relocations targeting
+``[p_vaddr, p_vaddr + p_filesz)`` then operate directly on
+``[dls_bias, dls_bias + p_filesz)``, preserving in-place implicit
+addends and enabling storage-address-dependent relocations (such as
+pointer signing) to operate at the final runtime storage address while
+leaving the read-only ``PT_LOAD`` initialization image unmodified.
+Because dynamic relocations routed to the runtime DLS allocation do not
+modify the read-only ``PT_LOAD`` segment, they do not require
+``DF_TEXTREL`` or ``DT_TEXTREL``.
+
+Dynamic relocation target routing and relocated value computation are
+orthogonal:
+
+* *Target routing*: For ``Elf32_Rel``, ``Elf64_Rel``, ``Elf32_Rela``,
+  and ``Elf64_Rela`` dynamic relocation entries (such as those
+  referenced by ``DT_REL``, ``DT_RELA``, and ``DT_JMPREL``), when the
+  object contains a ``PT_DLS`` entry with ``p_filesz > 0``, the entire
+  target storage unit ``[r_offset, r_offset + size)`` (computed without
+  address-width wrap-around) must lie wholly within
+  ``[p_vaddr, p_vaddr + p_filesz)`` or wholly outside it. When it lies
+  within ``[p_vaddr, p_vaddr + p_filesz)``, the runtime storage unit
+  address is ``dls_bias + (r_offset - p_vaddr)`` in the object’s runtime
+  DLS allocation; otherwise it is ``load_bias + r_offset`` in the
+  object’s ``PT_LOAD`` image. Target routing selects this runtime
+  storage unit address for reading implicit addends, evaluating
+  place-dependent relocations, and writing the relocated value. For
+  ``SHT_RELR`` tables (including ``DT_RELR`` and ``DT_DLS_RELR``), only
+  an address entry (an even entry) is tested against
+  ``[p_vaddr, p_vaddr + p_filesz)`` to select between the runtime DLS
+  allocation and ``PT_LOAD``; for each storage unit selected by a ``1``
+  bit in subsequent bitmap entries (computed without address-width
+  wrap-around), if the preceding address entry lies in
+  ``[p_vaddr, p_vaddr + p_filesz)``, that storage unit must lie wholly
+  within ``[p_vaddr, p_vaddr + p_filesz)``, and if the preceding address
+  entry lies outside ``[p_vaddr, p_vaddr + p_filesz)``, that storage
+  unit must lie wholly outside ``[p_vaddr, p_vaddr + p_filesz)``
+  (neither entering nor straddling it).
+
+* *Value computation*: Symbolic relocations resolving to a symbol
+  defined with section index ``SHN_DLS`` compute the symbol’s runtime
+  address by adding the defining object’s ``dls_bias`` to ``st_value``
+  rather than its ``load_bias``. ``DT_DLS_RELR`` entries and
+  psABI-defined DLS-relative relocation types perform ordinary unsigned
+  modulo-address-width addition of the relocating object’s ``dls_bias``
+  to the stored offset or addend (which is typically in ``[0, p_memsz]``
+  for defined objects and one-past-the-end addresses, without requiring
+  a load-time range check on each entry). Standard ``DT_RELR`` and
+  load-relative relocation types continue to add ``load_bias``
+  regardless of whether their target resides in ``PT_LOAD`` or in the
+  DLS allocation.
+
+Because an object’s DLS allocation does not reside at a fixed
+displacement from its ``PT_LOAD`` segments, neither references from
+outside ``PT_DLS`` to symbols in ``SHF_DLS`` sections nor references
+from inside ``PT_DLS`` to locations outside ``PT_DLS``—nor relative
+differences across the ``PT_DLS`` and ``PT_LOAD`` boundary—may rely on a
+fixed link-time displacement; they must be resolved through dynamic
+relocations (such as global offset table indirection or dynamic pointer
+relocations). Relative offsets between locations within the same
+object’s ``PT_DLS`` template are invariant under ``dls_bias`` and may be
+computed at link time.
+
+Because the ``PT_DLS`` initialization image resides in a non-writable
+``PF_R`` ``PT_LOAD`` segment and is never modified in place, ``PT_DLS``
+does not occupy any ``DT_RELRO_ARRAY`` range (see
+:numref:`Section {number}, {name} <Relocation-Read-Only-Data>`), and
+``SHF_DLS`` must not be combined with ``SHF_RELRO``.
+
+Any violation of the constraints above is treated as an error,
+including: more than one ``PT_DLS`` entry, ``p_memsz == 0``,
+``p_filesz > p_memsz``, ``p_flags != PF_R``, non-zero ``p_vaddr`` or
+``p_offset`` when ``p_filesz == 0``, ``PT_DLS`` initialization-image
+containment, wrap-around, or ``p_offset`` mismatch when
+``p_filesz > 0``, or an invalid ``p_align``; unpaired ``DT_DLS_RELR`` or
+``DT_DLS_RELRSZ`` elements, their presence without ``PT_DLS``, a
+``DT_DLS_RELRSZ`` value that is not a non-zero integer multiple of the
+entry size, insufficient alignment, failure of the ``DT_DLS_RELR`` table
+to reside wholly within the file-backed portion of a single read-only
+``PT_LOAD`` segment without wrap-around, or a leading odd bitmap entry;
+any symbol definition with section index ``SHN_DLS`` in an object
+without ``PT_DLS``, with a forbidden symbol type, or with out-of-range
+``st_value`` or ``st_size`` bounds; any psABI-defined DLS-relative
+relocation in an object without ``PT_DLS``; and any dynamic relocation
+whose target storage unit wraps around the address width or straddles
+``[p_vaddr, p_vaddr + p_filesz)``, or any storage unit selected by a
+``1`` bit in an ``SHT_RELR`` bitmap entry that wraps around the address
+width or enters, exits, or straddles ``[p_vaddr, p_vaddr + p_filesz)``
+relative to its preceding address entry. The DLS allocation remains
+valid for the lifetime of the loaded object and may be reclaimed when
+the object is unloaded.

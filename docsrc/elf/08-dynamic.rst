@@ -289,6 +289,8 @@ but is not required.
    ``DT_SYMTABSZ``         ``39``          ``d_val``    optional†       optional†
    ``DT_RELRO_ARRAY``      ``40``          ``d_ptr``    optional        optional
    ``DT_RELRO_ARRAYSZ``    ``41``          ``d_val``    optional        optional
+   ``DT_DLS_RELR``         ``42``          ``d_ptr``    optional        optional
+   ``DT_DLS_RELRSZ``       ``43``          ``d_val``    optional        optional
    ``DT_LOOS``             ``0x6000000D``  unspecified  unspecified     unspecified
    ``DT_HIOS``             ``0x6ffff000``  unspecified  unspecified     unspecified
    ``DT_LOPROC``           ``0x70000000``  unspecified  unspecified     unspecified
@@ -570,6 +572,36 @@ but is not required.
     ``DT_RELRO_ARRAY`` element. Its value must be a non-zero integer
     multiple of the descriptor entry size (8 bytes for ``ELFCLASS32``
     or 16 bytes for ``ELFCLASS64``).
+
+``DT_DLS_RELR``
+    This element holds the virtual address of an ``SHT_RELR`` relocation
+    table (with ``Elf32_Relr`` entries for ``ELFCLASS32`` objects or
+    ``Elf64_Relr`` entries for ``ELFCLASS64`` objects), described in
+    :numref:`Section {number}, {name} <relative-relocation-table>`,
+    whose decoded storage units are relocated by adding the object’s DLS
+    runtime base address (``dls_bias``) rather than its load base
+    address. The referenced table must reside wholly within the
+    file-backed portion of a single read-only (``PF_R`` without
+    ``PF_W``) ``PT_LOAD`` segment without wrapping around the object’s
+    address width, and must be aligned to 4 bytes for ``ELFCLASS32`` or
+    8 bytes for ``ELFCLASS64``. No ``DT_DLS_RELRENT`` element is defined
+    because the entry size is fixed by ``ELFCLASS`` (4 bytes for
+    ``ELFCLASS32`` or 8 bytes for ``ELFCLASS64``). An object must
+    contain either both ``DT_DLS_RELR`` and ``DT_DLS_RELRSZ`` elements
+    or neither; if present, the object must also contain a ``PT_DLS``
+    program header entry (the presence of ``DT_DLS_RELR`` or
+    ``DT_DLS_RELRSZ`` without ``PT_DLS`` is an error). During dynamic
+    linking, a ``DT_DLS_RELR`` element is processed after allocating and
+    initializing the object’s ``PT_DLS`` block and before any ``DT_REL``
+    or ``DT_RELA`` elements in the same object file. See
+    :numref:`Section {number}, {name} <Dynamically-Linked-Storage>` for
+    details.
+
+``DT_DLS_RELRSZ``
+    This element holds the total size, in bytes, of the ``DT_DLS_RELR``
+    relocation table. Its value must be a non-zero integer multiple of
+    the entry size (4 bytes for ``ELFCLASS32`` or 8 bytes for
+    ``ELFCLASS64``).
 
 ``DT_ENCODING``
     Values greater than or equal to ``DT_ENCODING``

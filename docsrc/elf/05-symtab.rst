@@ -461,6 +461,35 @@ Some special section index values give other semantics.
     Symbols with section index ``SHN_COMMON`` may
     appear only in relocatable objects.
 
+``SHN_DLS``
+    The symbol is defined in the object’s *Dynamically Linked Storage*
+    (``PT_DLS``) segment (see
+    :numref:`Section {number}, {name} <Dynamically-Linked-Storage>`).
+    Symbols with section index ``SHN_DLS`` may appear only in executable
+    and shared object files (``ET_EXEC`` and ``ET_DYN``) that contain a
+    ``PT_DLS`` program header entry. This meaning applies only when
+    ``st_shndx`` directly holds ``SHN_DLS`` (never an extended section
+    index of ``0xfff3`` in ``SHT_SYMTAB_SHNDX`` via ``SHN_XINDEX``; any
+    corresponding entry in an associated ``SHT_SYMTAB_SHNDX`` section
+    must be ``0``). The symbol retains its ordinary binding and data
+    symbol type (``STT_OBJECT``, ``STT_NOTYPE``, ``STT_COMMON``, or a
+    compatible operating system- or processor-specific data symbol
+    type); ``STT_FUNC``, ``STT_SECTION``, ``STT_FILE``, and ``STT_TLS``
+    are forbidden for symbols with section index ``SHN_DLS``. Its
+    ``st_value`` member holds a zero-based byte offset within the
+    defining object’s DLS runtime allocation: for symbols with non-zero
+    ``st_size``, ``st_value`` lies in ``[0, p_memsz)`` with
+    ``st_value + st_size <= p_memsz`` (without wrapping around the
+    object’s address width); for symbols with ``st_size`` equal to
+    ``0``, ``st_value`` lies in ``[0, p_memsz]``. When resolving
+    references to the symbol, the dynamic linker adds the defining
+    object’s DLS runtime base address rather than its ``PT_LOAD`` base
+    address. For link editors inspecting shared object dependencies,
+    ``SHN_DLS`` symbols represent writable storage in a separate offset
+    space from ``PT_LOAD`` virtual addresses (so ``st_value`` must not
+    be matched against ``PT_LOAD`` segments), with alignment bounded by
+    the defining object’s ``PT_DLS`` ``p_align``.
+
 ``SHN_UNDEF``
     This section table index means the symbol is undefined.
     When the link editor combines this object file with
@@ -525,6 +554,11 @@ slightly different interpretations for the ``st_value`` member.
   for the dynamic linker, the section offset (file interpretation)
   gives way to a virtual address (memory interpretation)
   for which the section number is irrelevant.
+
+* In executable and shared object files, for a symbol whose section
+  index is ``SHN_DLS``, ``st_value`` holds a zero-based byte offset from
+  the start of the defining object’s ``PT_DLS`` runtime allocation
+  rather than a ``PT_LOAD`` virtual address.
 
 Despite this difference in interpretation, the ``st_value`` for a given
 symbol conveys the same meaning across the different ELF object types.
