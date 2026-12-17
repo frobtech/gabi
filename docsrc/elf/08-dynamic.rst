@@ -287,6 +287,8 @@ but is not required.
    ``DT_RELR``             ``36``          ``d_ptr``    optional        optional
    ``DT_RELRENT``          ``37``          ``d_val``    optional        optional
    ``DT_SYMTABSZ``         ``39``          ``d_val``    optional†       optional†
+   ``DT_RELRO_ARRAY``      ``40``          ``d_ptr``    optional        optional
+   ``DT_RELRO_ARRAYSZ``    ``41``          ``d_val``    optional        optional
    ``DT_LOOS``             ``0x6000000D``  unspecified  unspecified     unspecified
    ``DT_HIOS``             ``0x6ffff000``  unspecified  unspecified     unspecified
    ``DT_LOPROC``           ``0x70000000``  unspecified  unspecified     unspecified
@@ -550,6 +552,24 @@ but is not required.
     This element holds the size, in bytes, of the ``DT_SYMTAB`` dynamic
     linking symbol table. It must be provided if the ``DT_HASH`` symbol
     hash table is omitted.
+
+``DT_RELRO_ARRAY``
+    This element holds the virtual address of the array of relocation
+    read-only range descriptors (``Elf32_Relro`` for ``ELFCLASS32``
+    objects or ``Elf64_Relro`` for ``ELFCLASS64`` objects), described in
+    :numref:`Section {number}, {name} <Relocation-Read-Only-Data>`.
+    The referenced table must reside within a read-only (``PF_R``
+    without ``PF_W``) ``PT_LOAD`` segment and must be aligned to
+    4 bytes for ``ELFCLASS32`` or 8 bytes for ``ELFCLASS64``.
+    An object must contain either both ``DT_RELRO_ARRAY`` and
+    ``DT_RELRO_ARRAYSZ`` elements or neither.
+
+``DT_RELRO_ARRAYSZ``
+    This element holds the total size, in bytes, of the array of
+    relocation read-only range descriptors pointed to by the
+    ``DT_RELRO_ARRAY`` element. Its value must be a non-zero integer
+    multiple of the descriptor entry size (8 bytes for ``ELFCLASS32``
+    or 16 bytes for ``ELFCLASS64``).
 
 ``DT_ENCODING``
     Values greater than or equal to ``DT_ENCODING``
@@ -1028,3 +1048,100 @@ initialization function or registering the executable file’s
 termination function with ``atexit()``.
 Termination functions specified by users via the ``atexit()`` mechanism
 must be executed before any termination functions of shared objects.
+
+.. _Relocation-Read-Only-Data:
+
+Relocation Read-Only Data
+=========================
+
+An executable or shared object file may contain data that must be
+writable while the dynamic linker applies load-time relocations, but is
+read-only throughout program execution afterward. An object file
+identifies such regions through an array of relocation read-only range
+descriptors located by the ``DT_RELRO_ARRAY`` and ``DT_RELRO_ARRAYSZ``
+dynamic array elements (and optionally described in the section header
+table by an ``SHT_RELRO_ARRAY`` section). Each entry in the array has
+the following structure.
+
+.. code-block:: c
+   :caption: Relocation Read-Only Range Descriptor
+
+   typedef struct {
+       Elf32_Addr  r_vaddr;
+       Elf32_Word  r_memsz;
+   } Elf32_Relro;
+
+   typedef struct {
+       Elf64_Addr  r_vaddr;
+       Elf64_Xword r_memsz;
+   } Elf64_Relro;
+
+``r_vaddr``
+    This member holds the link-time virtual address of the first byte of
+    a relocation read-only range, expressed in the same object virtual
+    address space as ``PT_LOAD`` ``p_vaddr`` members. As with dynamic
+    section ``d_ptr`` values, the dynamic linker adds the object’s base
+    address when computing runtime addresses; files must not contain
+    relocation entries targeting the descriptor array.
+
+``r_memsz``
+    This member holds the non-zero length, in bytes, of the range.
+
+Each entry must lie wholly within a single readable and writable,
+non-executable (``PF_R`` and ``PF_W``, without ``PF_X``) ``PT_LOAD``
+segment (see :numref:`Chapter {number}, {name} <Program-Header>` for
+``PT_LOAD`` segment members and ascending ``p_vaddr`` order), with
+``[r_vaddr, r_vaddr + r_memsz)`` contained in
+``[p_vaddr, p_vaddr + p_memsz)`` and without wrapping around the
+object’s address width (including when ``r_vaddr + r_memsz`` is rounded
+up to a multiple of the containing segment’s ``p_align``).
+
+Using the containing ``PT_LOAD`` segment’s ``p_align`` member (treated
+as ``1`` if ``0``), an entry’s *aligned page range* is the interval from
+``r_vaddr`` rounded down to a multiple of ``p_align`` through
+``r_vaddr + r_memsz`` rounded up to a multiple of ``p_align``. The link
+editor must ensure that no storage that can be modified after load-time
+dynamic relocation completes lies anywhere within an entry’s aligned
+page range. This exclusion includes ordinary writable program data,
+tables updated by deferred (lazy) relocation unless eager binding
+(``DT_BIND_NOW`` or ``DF_BIND_NOW``) is in effect, and dynamic-linker
+runtime bookkeeping (such as ``DT_DEBUG``). Entries must appear in
+strictly ascending order of ``r_vaddr``, and their aligned page ranges
+(each computed with its containing ``PT_LOAD`` segment’s ``p_align``)
+must not overlap. Separate relocation read-only regions that would fall
+within the same ``p_align`` page of a single ``PT_LOAD`` segment must be
+coalesced into a single entry.
+
+When the containing ``PT_LOAD`` segment’s ``p_align`` is a non-zero
+multiple of the runtime system page size, each entry denotes the whole
+runtime pages from ``r_vaddr`` rounded down to a multiple of the runtime
+page size through ``r_vaddr + r_memsz`` rounded up to a multiple of the
+runtime page size. Otherwise, the dynamic linker must not remove write
+permission from any runtime page that extends outside the entry’s
+aligned page range; it may remove write permission only from runtime
+pages wholly contained within that aligned page range, or leave the
+entry writable.
+
+After applying all load-time (non-deferred) dynamic relocations that
+modify the object’s memory, and before invoking any pre-initialization
+or initialization functions for the object (see
+:numref:`Section {number}, {name} <Initialization-and-Termination-Functions>`),
+the dynamic linker processes all entries in ``DT_RELRO_ARRAY`` and
+removes write permission from each entry’s runtime pages according to
+the rounding rules above (making them read-only). A dynamic linker may
+accomplish this either by updating page protections after in-place
+relocation or by mapping pre-relocated backing pages read-only from the
+outset. Processing ``DT_RELRO_ARRAY`` does not require deferred
+procedure linkage table relocations (``DT_JMPREL``) to be resolved
+eagerly when neither ``DT_BIND_NOW`` nor ``DF_BIND_NOW`` is in effect.
+
+Any ``DT_RELRO_ARRAY`` or ``DT_RELRO_ARRAYSZ`` element, or any
+descriptor entry, that violates the size, alignment, non-zero length,
+containment, wrap-around, ordering, or non-overlap rules above is
+treated as an error; in no case may the dynamic linker alter page
+protections outside the mapped pages of the containing ``PT_LOAD``
+segment. When an object contains ``DT_RELRO_ARRAY`` and
+``DT_RELRO_ARRAYSZ`` elements, a dynamic linker that supports
+``DT_RELRO_ARRAY`` must ignore any operating system-specific program
+header in the ``PT_LOOS`` through ``PT_HIOS`` range whose purpose is to
+specify relocation read-only memory.

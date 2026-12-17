@@ -149,3 +149,6 @@ Version 4.3 (DRAFT)
 * Changed types used in the hashing function in the
   "Dynamic Linking" chapter from ``unsigned long`` to
   ``Elf32_Word``.
+* Added relocation read-only data support (``SHF_RELRO``,
+  ``SHT_RELRO_ARRAY``, ``DT_RELRO_ARRAY``, ``DT_RELRO_ARRAYSZ``,
+  ``Elf32_Relro``, and ``Elf64_Relro``).

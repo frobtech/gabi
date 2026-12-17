@@ -268,6 +268,7 @@ A section header’s ``sh_type`` member specifies the section’s semantics.
    ``SHT_GROUP``          ``17``
    ``SHT_SYMTAB_SHNDX``   ``18``
    ``SHT_RELR``           ``19``
+   ``SHT_RELRO_ARRAY``    ``20``
    ``SHT_LOOS``           ``0x60000000``
    ``SHT_HIOS``           ``0x6fffffff``
    ``SHT_LOPROC``         ``0x70000000``
@@ -403,6 +404,29 @@ A section header’s ``sh_type`` member specifies the section’s semantics.
    file may have multiple relocation sections.
    See :numref:`Chapter {number}, {name} <Relocation>` for details.
 
+``SHT_RELRO_ARRAY``
+    The section holds an array of relocation read-only range descriptors
+    (``Elf32_Relro`` for ``ELFCLASS32`` objects, or ``Elf64_Relro`` for
+    ``ELFCLASS64`` objects), each describing a virtual address interval
+    within a writable loadable segment that is made read-only after
+    load-time dynamic relocations are applied. An executable or shared
+    object file (``ET_EXEC`` or ``ET_DYN``) may contain at most one
+    ``SHT_RELRO_ARRAY`` section, which must reside in a read-only
+    (``PF_R`` without ``PF_W``) loadable segment. A relocatable file
+    (``ET_REL``) must not contain a section of type ``SHT_RELRO_ARRAY``.
+    The ``sh_flags`` member must have ``SHF_ALLOC`` set and neither
+    ``SHF_WRITE`` nor ``SHF_EXECINSTR`` set; ``sh_entsize`` must equal
+    ``sizeof(Elf32_Relro)`` (8) for ``ELFCLASS32`` or
+    ``sizeof(Elf64_Relro)`` (16) for ``ELFCLASS64``; ``sh_size`` must be
+    a non-zero integer multiple of ``sh_entsize``; ``sh_addralign`` must
+    be at least 4 for ``ELFCLASS32`` or 8 for ``ELFCLASS64``; and
+    ``sh_link`` and ``sh_info`` must be ``0``. When an
+    ``SHT_RELRO_ARRAY`` section is present, the dynamic section must
+    also contain ``DT_RELRO_ARRAY`` and ``DT_RELRO_ARRAYSZ`` elements
+    whose values match ``sh_addr`` and ``sh_size``, respectively.
+    See :numref:`Section {number}, {name} <Relocation-Read-Only-Data>`
+    for details.
+
 ``SHT_LOOS`` through \ ``SHT_HIOS``
     Values in this inclusive range
     are reserved for operating system-specific semantics.
@@ -450,6 +474,7 @@ other values are reserved.
    ``SHF_GROUP``             ``0x200``
    ``SHF_TLS``               ``0x400``
    ``SHF_COMPRESSED``        ``0x800``
+   ``SHF_RELRO``             ``0x2000``
    ``SHF_MASKOS``            ``0x0ff00000``
    ``SHF_MASKPROC``          ``0xf0000000``
    ========================  ==============
@@ -556,6 +581,35 @@ Undefined attributes are set to zero.
     conjunction with SHF_ALLOC.  In addition, SHF_COMPRESSED cannot be
     applied to sections of type SHT_NOBITS.
     See :numref:`Section {number}, {name} <Compressed-Sections>`, below.
+
+``SHF_RELRO``
+    This flag identifies a section containing data that may require
+    modification during load-time dynamic relocation processing, after
+    which its contents are read-only throughout program execution.
+    See :numref:`Section {number}, {name} <Relocation-Read-Only-Data>`.
+
+    In relocatable files (``ET_REL``), any section with ``SHF_RELRO``
+    set must also have ``SHF_ALLOC`` and ``SHF_WRITE`` set, and must not
+    have ``SHF_EXECINSTR`` set. ``SHF_RELRO`` may be set on
+    ``SHT_NOBITS`` sections (for zero-filled relocation read-only
+    storage) and on ``SHF_TLS`` sections (indicating that the
+    thread-local initialization image template in the loadable segment
+    becomes read-only after load-time relocation, while per-thread
+    instances remain writable). When producing an executable or shared
+    object file with ``DT_RELRO_ARRAY``, the link editor should place
+    ``SHF_RELRO`` input sections within ranges covered by
+    ``DT_RELRO_ARRAY`` (or directly in a non-writable loadable segment
+    if no load-time dynamic modifications apply to the section).
+    Treating ``SHF_RELRO`` input sections as ordinary ``SHF_ALLOC`` and
+    ``SHF_WRITE`` sections is always conforming.
+
+    In executable and shared object files (``ET_EXEC`` and ``ET_DYN``),
+    ``SHF_RELRO`` is informational only. Link editors may set
+    ``SHF_RELRO`` on output sections that fall wholly or partially
+    within ``DT_RELRO_ARRAY`` regions; dynamic linkers and link editors
+    inspecting shared object dependencies must rely on
+    ``DT_RELRO_ARRAY``, ``DT_RELRO_ARRAYSZ``, and program headers rather
+    than ``SHF_RELRO``.
 
 ``SHF_MASKOS``
     All bits included in this mask
@@ -933,6 +987,7 @@ and have the indicated types and attributes.
    ``.rel``\ *name*    ``SHT_REL``            see below
    ``.rela``\ *name*   ``SHT_RELA``           see below
    ``.relr.dyn``       ``SHT_RELR``           ``SHF_ALLOC``
+   ``.relro_array``    ``SHT_RELRO_ARRAY``    ``SHF_ALLOC``
    ``.rodata``         ``SHT_PROGBITS``       ``SHF_ALLOC``
    ``.rodata1``        ``SHT_PROGBITS``       ``SHF_ALLOC``
    ``.shstrtab``       ``SHT_STRTAB``         none
@@ -1058,6 +1113,11 @@ and have the indicated types and attributes.
     :numref:`Section {number}, {name} <relative-relocation-table>`.
     The relocations in this section are processed before other relocations
     in any ``SHT_REL`` or ``SHT_RELA`` section.
+
+``.relro_array``
+    This section holds an array of relocation read-only range descriptors
+    for dynamic linking, as described in
+    :numref:`Section {number}, {name} <Relocation-Read-Only-Data>`.
 
 ``.rodata`` and \ ``.rodata1``
     These sections hold read-only data that
