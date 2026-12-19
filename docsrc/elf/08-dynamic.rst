@@ -289,6 +289,8 @@ but is not required.
    ``DT_SYMTABSZ``         ``39``          ``d_val``    optional†       optional†
    ``DT_RELRO_ARRAY``      ``40``          ``d_ptr``    optional        optional
    ``DT_RELRO_ARRAYSZ``    ``41``          ``d_val``    optional        optional
+   ``DT_DLS_RELR``         ``42``          ``d_ptr``    optional        optional
+   ``DT_DLS_RELRSZ``       ``43``          ``d_val``    optional        optional
    ``DT_LOOS``             ``0x6000000D``  unspecified  unspecified     unspecified
    ``DT_HIOS``             ``0x6ffff000``  unspecified  unspecified     unspecified
    ``DT_LOPROC``           ``0x70000000``  unspecified  unspecified     unspecified
@@ -570,6 +572,28 @@ but is not required.
     ``DT_RELRO_ARRAY`` element. Its value must be a non-zero integer
     multiple of the descriptor entry size (8 bytes for ``ELFCLASS32``
     or 16 bytes for ``ELFCLASS64``).
+
+``DT_DLS_RELR``
+    This element holds the address of an ``SHT_RELR`` relocation table,
+    described in :numref:`Section {number}, {name} <relative-relocation-table>`,
+    whose storage units are relocated by the object’s DLS runtime base
+    address rather than its base address. The table must lie within the
+    file-backed portion of a single read-only ``PT_LOAD`` segment
+    (without wrapping around the object’s address width) and be aligned
+    to its entry size. No ``DT_DLS_RELRENT`` element is defined; the
+    entry size is that of ``Elf32_Relr`` or ``Elf64_Relr``. If this
+    element is present, the dynamic structure must also have
+    ``DT_DLS_RELRSZ`` and the object must have a ``PT_DLS`` program
+    header entry. During dynamic linking, a ``DT_DLS_RELR`` element is
+    processed after the object’s DLS allocation is initialized and
+    before any ``DT_REL``, ``DT_RELA``, or ``DT_JMPREL`` elements in the
+    same object file. See
+    :numref:`Section {number}, {name} <Dynamically-Linked-Storage>`.
+
+``DT_DLS_RELRSZ``
+    This element holds the total size, in bytes, of the ``DT_DLS_RELR``
+    relocation table. Its value must be a non-zero integer multiple of
+    the entry size.
 
 ``DT_ENCODING``
     Values greater than or equal to ``DT_ENCODING``

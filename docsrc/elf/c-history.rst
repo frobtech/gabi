@@ -152,3 +152,5 @@ Version 4.3 (DRAFT)
 * Added relocation read-only data support (``SHF_RELRO``,
   ``SHT_RELRO_ARRAY``, ``DT_RELRO_ARRAY``, ``DT_RELRO_ARRAYSZ``,
   ``Elf32_Relro``, and ``Elf64_Relro``).
+* Added Dynamically Linked Storage (DLS) support (``SHN_DLS``,
+  ``SHF_DLS``, ``PT_DLS``, ``DT_DLS_RELR``, and ``DT_DLS_RELRSZ``).

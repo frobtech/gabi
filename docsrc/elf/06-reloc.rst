@@ -69,6 +69,11 @@ Relocation entries have the following formats.
     For an executable file or a shared object,
     the value is the virtual address
     of the storage unit affected by the relocation.
+    In an executable file or shared object with a ``PT_DLS`` program
+    header entry, an ``r_offset`` within the DLS initialization image
+    identifies a storage unit in the object’s DLS allocation rather than
+    in the read-only ``PT_LOAD`` image; see
+    :numref:`Section {number}, {name} <Dynamically-Linked-Storage>`.
 
 ``r_info``
     This member gives both the symbol table index with respect to which
@@ -173,6 +178,49 @@ sequence, the location specified is ignored.
 A psABI supplement may specify individual relocation types
 that always stop a composition sequence, or always start a new one.
 
+.. _Static-Relocations-to-DLS-Symbols-in-Non-Allocated-Sections:
+
+Static Relocations to DLS Symbols in Non-Allocated Sections
+===========================================================
+
+When a link editor produces an executable file or shared object
+containing a ``PT_DLS`` program header entry and resolves a psABI-defined
+static absolute address-width data relocation in a non-``SHF_ALLOC``
+section (such as a metadata or debugging information section) against a
+defined symbol—including an ``STT_SECTION`` symbol—whose definition
+resides in an ``SHF_DLS`` section placed into ``PT_DLS``, the link editor
+computes the zero-based DLS byte offset ``off = st_value + addend`` and
+stores ``off`` with its most-significant bit set (that is,
+``off | 0x80000000`` for ``ELFCLASS32`` or
+``off | 0x8000000000000000`` for ``ELFCLASS64``).
+
+If ``off`` is negative or exceeds the representable DLS offset range
+(that is, ``off >= 0x7ffffffe`` for ``ELFCLASS32`` or
+``off >= 0x7ffffffffffffffe`` for ``ELFCLASS64``), the link editor
+treats the relocation as an overflow error. When the referenced symbol
+is not placed in ``PT_DLS`` (for example, when DLS output is disabled or
+the symbol is defined in a ``PT_LOAD`` section), the relocation resolves
+normally to its ``PT_LOAD`` virtual address.
+
+.. note::
+
+   This encoding enables the static link-time transformation of DLS
+   accesses into non-DLS (``PT_LOAD``) accesses to remain unambiguous in
+   non-allocated metadata sections without requiring the link editor to
+   interpret or rewrite any metadata format—the link editor performs only
+   generic, format-agnostic relocation in those sections. Because the
+   most-significant bit is set (strictly negative as a signed
+   two’s-complement value of the object’s address width) while offsets
+   start at ``0x80000000`` (``ELFCLASS32``) or ``0x8000000000000000``
+   (``ELFCLASS64``) and exclude the top two values, encoded DLS offsets
+   remain distinct from non-negative ``PT_LOAD`` virtual addresses and
+   from common dead-symbol tombstone values (``0``, ``1``, ``-1``, and
+   ``-2``). For example, a DWARF location expression can test the sign
+   bit of the relocated value with a signed comparison against zero,
+   using the ordinary relocated address when clear or shifting out the
+   high bit and passing the offset to ``DW_OP_form_dls_location`` when
+   set.
+
 .. _relative-relocation-table:
 
 Relative Relocation Table
@@ -234,3 +282,13 @@ the bitmap entry, the corresponding storage unit is relocatable.
 
    This encoding scheme has the property that a simple list of (even)
    addresses is a valid encoding.
+
+The same encoding is used for the DLS-relative relocation table located
+by ``DT_DLS_RELR`` and ``DT_DLS_RELRSZ``. Each decoded storage unit is
+relocated by adding the object’s DLS runtime base address rather than
+the relocation factor; because that address is allocated at run time,
+``DT_DLS_RELR`` entries are never ignored. In an object with a
+``PT_DLS`` entry, only an address entry selects whether the storage
+units it describes are in the DLS allocation or in a ``PT_LOAD``
+segment; see
+:numref:`Section {number}, {name} <Dynamically-Linked-Storage>`.

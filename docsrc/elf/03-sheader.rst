@@ -81,6 +81,7 @@ index is to be found elsewhere, in a larger field.
    ``SHN_HIOS``       ``0xff3f``
    ``SHN_ABS``        ``0xfff1``
    ``SHN_COMMON``     ``0xfff2``
+   ``SHN_DLS``        ``0xfff3``
    ``SHN_XINDEX``     ``0xffff``
    ``SHN_HIRESERVE``  ``0xffff``
    =================  ==========
@@ -123,6 +124,19 @@ index is to be found elsewhere, in a larger field.
     such as FORTRAN
     ``COMMON``
     or unallocated C external variables.
+
+``SHN_DLS``
+    This value identifies a symbol defined in the object’s
+    *dynamically linked storage* (described by its ``PT_DLS`` program
+    header entry) in executable and shared object files (``ET_EXEC`` and
+    ``ET_DYN``). The symbol’s ``st_value`` member holds a zero-based
+    byte offset within the object’s DLS allocation (in ``[0, p_memsz)``,
+    or up to ``p_memsz`` for zero-size symbols) rather than a
+    ``PT_LOAD`` virtual address. Symbols with section index ``SHN_DLS``
+    must not appear in relocatable files (``ET_REL``) or in an
+    executable or shared object file that lacks a ``PT_DLS`` program
+    header entry.
+    See :numref:`Section {number}, {name} <Dynamically-Linked-Storage>`.
 
 ``SHN_XINDEX``
     This value is an escape value.
@@ -475,6 +489,7 @@ other values are reserved.
    ``SHF_TLS``               ``0x400``
    ``SHF_COMPRESSED``        ``0x800``
    ``SHF_RELRO``             ``0x2000``
+   ``SHF_DLS``               ``0x4000``
    ``SHF_MASKOS``            ``0x0ff00000``
    ``SHF_MASKPROC``          ``0xf0000000``
    ========================  ==============
@@ -590,7 +605,7 @@ Undefined attributes are set to zero.
 
     In relocatable files (``ET_REL``), any section with ``SHF_RELRO``
     set must also have ``SHF_ALLOC`` and ``SHF_WRITE`` set, and must not
-    have ``SHF_EXECINSTR`` set. ``SHF_RELRO`` may be set on
+    have ``SHF_EXECINSTR`` or ``SHF_DLS`` set. ``SHF_RELRO`` may be set on
     ``SHT_NOBITS`` sections (for zero-filled relocation read-only
     storage) and on ``SHF_TLS`` sections (indicating that the
     thread-local initialization image template in the loadable segment
@@ -610,6 +625,38 @@ Undefined attributes are set to zero.
     inspecting shared object dependencies must rely on
     ``DT_RELRO_ARRAY``, ``DT_RELRO_ARRAYSZ``, and program headers rather
     than ``SHF_RELRO``.
+
+``SHF_DLS``
+    This section holds *dynamically linked storage*, writable per-module
+    data whose storage is allocated dynamically by the dynamic linker
+    rather than at a fixed offset within a ``PT_LOAD`` segment.
+    Implementations need not support this flag.
+    See :numref:`Section {number}, {name} <Dynamically-Linked-Storage>`.
+
+    In relocatable files (``ET_REL``), any section with ``SHF_DLS`` set
+    must also have ``SHF_ALLOC`` and ``SHF_WRITE`` set, must have type
+    ``SHT_PROGBITS`` or ``SHT_NOBITS``, and must not have
+    ``SHF_EXECINSTR``, ``SHF_TLS``, or ``SHF_RELRO`` set. During
+    relocatable linking (producing an ``ET_REL`` output file), a
+    link editor that supports ``SHF_DLS`` preserves ``SHF_DLS`` and does
+    not combine ``SHF_DLS`` and non-``SHF_DLS`` input sections into the
+    same output section. When producing an executable or shared object
+    file with a ``PT_DLS`` program header entry, the link editor
+    combines ``SHF_DLS`` input sections into the ``PT_DLS`` template:
+    initialized ``SHT_PROGBITS`` sections are placed in a read-only
+    (``PF_R`` without ``PF_W``) ``PT_LOAD`` segment to form the DLS
+    initialization image, while ``SHT_NOBITS`` sections occupy no file
+    space and no ``PT_LOAD`` virtual address space, contributing only to
+    ``PT_DLS`` ``p_memsz``.
+
+    Treating ``SHF_DLS`` input sections as ordinary ``SHF_ALLOC`` and
+    ``SHF_WRITE`` sections when producing an executable or shared object
+    file without ``PT_DLS`` is conforming.
+
+    In executable and shared object files (``ET_EXEC`` and ``ET_DYN``),
+    ``SHF_DLS`` is informational only; dynamic linkers and link editors
+    inspecting shared object dependencies must rely on ``PT_DLS``,
+    ``SHN_DLS``, and dynamic relocation entries rather than ``SHF_DLS``.
 
 ``SHF_MASKOS``
     All bits included in this mask
@@ -970,6 +1017,8 @@ and have the indicated types and attributes.
    ``.data``           ``SHT_PROGBITS``       ``SHF_ALLOC+SHF_WRITE``
    ``.data1``          ``SHT_PROGBITS``       ``SHF_ALLOC+SHF_WRITE``
    ``.debug``          ``SHT_PROGBITS``       none
+   ``.dlsbss``         ``SHT_NOBITS``         ``SHF_ALLOC+SHF_WRITE+SHF_DLS``
+   ``.dlsdata``        ``SHT_PROGBITS``       ``SHF_ALLOC+SHF_WRITE+SHF_DLS``
    ``.dynamic``        ``SHT_DYNAMIC``        see below
    ``.dynstr``         ``SHT_STRTAB``         ``SHF_ALLOC``
    ``.dynsym``         ``SHT_DYNSYM``         ``SHF_ALLOC``
@@ -986,6 +1035,7 @@ and have the indicated types and attributes.
    ``.preinit_array``  ``SHT_PREINIT_ARRAY``  ``SHF_ALLOC+SHF_WRITE``
    ``.rel``\ *name*    ``SHT_REL``            see below
    ``.rela``\ *name*   ``SHT_RELA``           see below
+   ``.relr.dls.dyn``   ``SHT_RELR``           ``SHF_ALLOC``
    ``.relr.dyn``       ``SHT_RELR``           ``SHF_ALLOC``
    ``.relro_array``    ``SHT_RELRO_ARRAY``    ``SHF_ALLOC``
    ``.rodata``         ``SHT_PROGBITS``       ``SHF_ALLOC``
@@ -1020,6 +1070,24 @@ and have the indicated types and attributes.
     The contents are unspecified.  All section names with the
     prefix ``.debug`` are reserved for future use in the
     ABI.
+
+``.dlsbss``
+    This section holds uninitialized *dynamically linked storage* data
+    that contribute to the object’s ``PT_DLS`` memory image.
+    By definition, the dynamic linker initializes the data with zeros
+    before applying dynamic relocations.
+    The section occupies no file space, as indicated by the section
+    type, ``SHT_NOBITS``, and occupies no ``PT_LOAD`` virtual address
+    space.
+    Implementations need not support dynamically linked storage.
+
+``.dlsdata``
+    This section holds initialized dynamically linked storage data
+    that contribute to the object’s ``PT_DLS`` initialization image in a
+    read-only ``PT_LOAD`` segment.
+    The dynamic linker copies its contents into the object’s DLS
+    allocation before applying dynamic relocations.
+    Implementations need not support dynamically linked storage.
 
 ``.dynamic``
     This section holds dynamic linking information.
@@ -1106,6 +1174,15 @@ and have the indicated types and attributes.
     is supplied by the section to which the relocations apply.
     Thus a relocation section for ``.text``
     normally would have the name ``.rel.text`` or ``.rela.text``.
+
+``.relr.dls.dyn``
+    This section holds DLS-relative relocation information for dynamic
+    linking, compactly encoded as described in
+    :numref:`Section {number}, {name} <relative-relocation-table>` and
+    referenced by ``DT_DLS_RELR`` and ``DT_DLS_RELRSZ``.
+    The relocations in this section are processed after the object’s DLS
+    allocation is initialized and before any ``DT_REL``, ``DT_RELA``, or
+    ``DT_JMPREL`` elements in the same object file.
 
 ``.relr.dyn``
     This section holds relative relocation information for dynamic
